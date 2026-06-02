@@ -1,0 +1,71 @@
+xau/
+│
+├── core/
+│   ├── statistics/
+│   │   ├── quantile.py
+│   │   ├── distribution.py
+│   │   ├── probability.py
+│   │   ├── volatility.py
+│   │   └── statistics_layer.py
+│   │
+│   ├── indicators/
+│   │   ├── atr.py
+│   │   ├── session_range.py
+│   │   ├── session_direction.py
+│   │   └── volatility_rank.py
+│   │
+│   ├── models/
+│   │   ├── garch.py
+│   │   ├── transformer.py
+│   │   ├── lstm.py
+│   │   └── feature_engineering.py
+│   │
+│   └── utils/
+│       ├── datetime_utils.py
+│       ├── file_utils.py
+│       ├── format_utils.py
+│       ├── logger.py
+│       └── config_utils.py
+│
+├── data/
+│   ├── loaders/
+│   │   ├── mt5_loader.py
+│   │   ├── ibkr_loader.py
+│   │   └── csv_loader.py
+│   │
+│   ├── cache/
+│   │   └── parquet_cache.py
+│   │
+│   └── preprocess/
+│       ├── session_builder.py
+│       └── feature_builder.py
+│
+├── strategies/
+│   ├── session_strategy.py
+│   ├── volatility_strategy.py
+│   ├── mean_reversion.py
+│   └── breakout.py
+│
+├── backtests/
+│   ├── run_backtest.py
+│   ├── parameter_search.py
+│   └── walk_forward.py
+│
+├── live/
+│   ├── run_ibkr.py
+│   ├── run_mt5.py
+│   └── risk_manager.py
+│
+├── configs/
+│   ├── backtest.yaml
+│   ├── live.yaml
+│   └── symbols.yaml
+│
+├── research/
+│   ├── notebooks/
+│   ├── reports/
+│   └── experiments/
+│
+├── tests/
+│
+└── README.md
