@@ -57,9 +57,12 @@ class Utils:
         }
         return f"{colors.get(color, '')}{text}{colors['reset']}"
     
+
     @staticmethod
-    def is_within_range_ex(a, b, threshold=10):
+    def is_within_range_ex(a, b, threshold=5):
         diff = abs(a - b)
+
+        #print(f"Comparing {a} and {b}, difference: {Utils.fmt_num(diff)}, threshold: {threshold}")
 
         return diff <= threshold
 
@@ -72,6 +75,125 @@ class Utils:
 
        
         if touch:
-            return Utils.color_text(b,"yellow")
+            return Utils.color_text(b,"green")
         else:
             return b
+
+
+    @staticmethod
+    def get_consumption_info(ratio: float) -> dict:
+        """
+        日波动消耗率分类
+
+        ratio =
+            (Asia_Range + Europe_Range) / ADR
+
+        返回:
+        {
+            "code": "C1~C4",
+            "desc": "状态说明",
+            "range": "区间"
+        }
+        """
+
+        levels = [
+            {
+                "max": 0.50,
+                "code": "C1",
+                "desc": "低消耗",
+                "range": "<50%"
+            },
+            {
+                "max": 0.80,
+                "code": "C2",
+                "desc": "正常消耗",
+                "range": "50%-80%"
+            },
+            {
+                "max": 1.00,
+                "code": "C3",
+                "desc": "高消耗",
+                "range": "80%-100%"
+            },
+            {
+                "max": float("inf"),
+                "code": "C4",
+                "desc": "超额消耗",
+                "range": ">100%"
+            }
+        ]
+
+        for level in levels:
+            if ratio < level["max"]:
+                return {
+                    "code": level["code"],
+                    "desc": level["desc"],
+                    "range": level["range"]
+                }
+
+        return {
+            "code": "UNKNOWN",
+            "desc": "未知状态",
+            "range": "-"
+        }
+
+    @staticmethod
+    def get_wvcr_info(ratio: float) -> dict:
+        """
+        周波动消耗率(WVCR)分类
+
+        参数:
+            ratio:
+                当前周波动 / 历史平均周波动
+
+        返回:
+            {
+                "code": "B1~B4",
+                "desc": "中文名称",
+                "range": "区间",
+                "meaning": "说明"
+            }
+        """
+
+        states = [
+            {
+                "max": 0.40,
+                "code": "B1",
+                "desc": "周初建立阶段",
+                "range": "<40%",
+                "meaning": "周波动刚开始释放，市场仍有大量剩余空间"
+            },
+            {
+                "max": 0.70,
+                "code": "B2",
+                "desc": "周内累积阶段",
+                "range": "40%-70%",
+                "meaning": "周波动正常释放中"
+            },
+            {
+                "max": 0.90,
+                "code": "B3",
+                "desc": "周内成熟阶段",
+                "range": "70%-90%",
+                "meaning": "周波动接近历史平均水平"
+            },
+            {
+                "max": float("inf"),
+                "code": "B4",
+                "desc": "周波动耗尽阶段",
+                "range": ">90%",
+                "meaning": "周波动已进入高消耗区域"
+            }
+        ]
+
+        for state in states:
+            if ratio < state["max"]:
+                return {
+                    "code": state["code"],
+                    "desc": state["desc"],
+                    "range": state["range"],
+                    "meaning": state["meaning"]
+                }
+
+        return {}
+

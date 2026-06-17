@@ -2,20 +2,32 @@ from wcwidth import wcswidth
 from core.utils.comm import Utils
 from core.statistics.quantile import Quantile
 from data.preprocess.session_builder import SessionBuilder
+from data.preprocess.risk_ladder import RiskLadder
 
+from ansi2html import Ansi2HTMLConverter
+from data.mail.tencent import TencentMail
+from datetime import datetime
+import pandas as pd
+
+import random
 
 MAX_DAILY_OFFSET_LIMIT = 30
 MAX_WEEKLY_OFFSET_LIMIT = 80
-MAX_BARS = 60
-MAX_PULLBACK_W=100
-MAX_PULLBACK_D=50
-MAX_SESSION_OFFSET=10
 MAX_HV_W=200
 MAX_HV_LIMIT=150
 FIB_GODENG_RATIO=0.382
 
+NEWS_TYPES={"N0":["无重要数据"],
+    "N1":["ADP","JOLTS","初请失业金"],
+    "N2":["NFP","CPI","PPI","FOMC","央行决议","地缘事件","非农就业数据","重要讲话"]}
+
+NEWS_TYPE="N2"
+
 class SessionStrategy:
     def __init__(self):
+        self.last_mail_time=None
+      
+
         pass
 
     def run(self, df_h1,df_d1,df_w1,pos):
@@ -27,25 +39,47 @@ class SessionStrategy:
 
     def output(self):
 
+        self.info_lines=[]
+        self.need_mail=False
+        self.need_mail_tag="行情预览"
+
         local_time=Utils.get_market_times()
 
         bj=local_time.get("bj")
         ny=local_time.get("ny")
         ld=local_time.get("ld")
         header = f"XAU/USD Real-Time Monitoring Dashboard [北京:{bj},纽约:{ny},伦敦:{ld}]"
-        print("=" * wcswidth(header))
+  
+        
+        separator="=" * wcswidth(header)
+
+        print(separator)
+        self.info_lines.append(separator)
+
         print(header)
-        print("=" * wcswidth(header))
+        self.info_lines.append(header)
+
+        print(separator)
+        self.info_lines.append(separator)
 
 
         sb = SessionBuilder()
         blocks = sb.build_blocks(self.df_h1)
-        session_state=sb.calc_current_session_state(self.df_h1)
+        session_state=sb.calc_session_state(self.df_h1)
 
         session_name=session_state["session"]
         session_frame=session_state["session_frame"]
+        last_close=self.df_h1['close'].iloc[-1]
+        
+
+        #print(session_frame[["Asia_range","Europe_range","US_range","Asia_direction_label","Europe_direction_label","US_direction_label","total_range"]])
+        #"Asia_vol_code","Europe_vol_code","US_vol_code",
 
         session_data,session_desc=sb.build_session(session_name,session_frame)
+
+        #print(session_data)
+
+       
 
 
         self.display_line("时区信息",session_desc)
@@ -128,6 +162,7 @@ class SessionStrategy:
         block2_r=Utils.fmt_num(block2_r)
         block2_t=block2['hours']
         print("\n")
+        self.info_lines.append("\n")
 
         
  
@@ -142,6 +177,10 @@ class SessionStrategy:
 
         cur_low=max(block1_l,block2_l)
         cur_high=min(block1_h,block2_h)
+
+        self.display_line("       ",f"Block#3,L:{cur_low},H:{cur_high},R:{cur_high-cur_low}")
+
+
         session_h1_range=session_state["session_h1_range"]
         session_h1_range=Utils.fmt_num(session_h1_range)
 
@@ -154,15 +193,20 @@ class SessionStrategy:
         next_lower_bound=Utils.fmt_num(next_lower_bound)
 
         print("\n")
+        self.info_lines.append("\n")
 
         wave_alert=f"波段:{next_lower_bound} - {next_upper_bound},理由:波段循环交替,波幅:{next_upper_bound-next_lower_bound},参考:{session_h1_range}"
 
-        last_close=self.df_h1['close'].iloc[-1]
+        
 
         if Utils.is_within_range_ex(last_close,next_lower_bound):
+            # self.need_mail=True
+            # self.need_mail_tag="波段循环"
             wave_alert=Utils.color_text(wave_alert,"green")
 
         if Utils.is_within_range_ex(last_close,next_upper_bound):
+            # self.need_mail=True
+            # self.need_mail_tag="波段循环"
             wave_alert=Utils.color_text(wave_alert,"red")
 
         self.display_line("决策参考",wave_alert)
@@ -180,8 +224,7 @@ class SessionStrategy:
 
 
 
-        mid_p50_d1=self.df_d1["mid"].quantile(0.5)
-        MAX_DAILY_OFFSET_LIMIT=Utils.fmt_num(mid_p50_d1)
+       
 
 
         price_mid_d1 = self.df_d1['mid'].iloc[-1]
@@ -197,21 +240,40 @@ class SessionStrategy:
         price_avg_d4=Utils.fmt_num(price_avg_d4) 
         price_avg_d5=Utils.fmt_num(price_avg_d5) 
 
+        
+        d1_mid_p50=self.df_d1["mid"].quantile(0.5)
+        MAX_DAILY_OFFSET_LIMIT=Utils.fmt_num(d1_mid_p50)
+
+        # d1_fib_point=MAX_DAILY_OFFSET_LIMIT*FIB_GODENG_RATIO
+        # d1_fib_point=Utils.fmt_num(d1_fib_point)
 
 
         d_space_p=MAX_DAILY_OFFSET_LIMIT*FIB_GODENG_RATIO
         d_space_p=Utils.fmt_num(d_space_p)
+
         d_space_a=price_avg_d1-d_space_p
-        d_space_b=price_avg_d1+d_space_p
         d_space_a=Utils.fmt_num(d_space_a)
+
+        d_space_b=price_avg_d1+d_space_p
+        d_space_b=Utils.fmt_num(d_space_b)
         
+        threshold=5
 
-        alert_d1=f"日线:{d_space_a} - {price_avg_d1},理由:日线均值回归,{price_avg_d1} - {d_space_b},浮动:{d_space_p}"
+        d_space_l=d_space_a+threshold
+        d_space_h=d_space_b-threshold
 
-        if d_space_a<last_close<price_avg_d1:
+        alert_d1=f"日线:{d_space_a} - {d_space_l},理由:日线均值回归,{d_space_h} - {d_space_b},浮动:{d_space_p}"
+
+        #if d_space_a<last_close<d_space_l:
+        if Utils.is_within_range_ex(last_close,d_space_a):
+            # self.need_mail=True
+            # self.need_mail_tag="日线均值回归"
             alert_d1=Utils.color_text(alert_d1,"green")
      
-        if price_avg_d1<last_close<d_space_b:
+        #if d_space_h<last_close<d_space_b:
+        if Utils.is_within_range_ex(last_close,d_space_b):
+            # self.need_mail=True
+            # self.need_mail_tag="日线均值回归"
             alert_d1=Utils.color_text(alert_d1,"red")
 
 
@@ -223,11 +285,12 @@ class SessionStrategy:
 
         if session_range>=session_range_ref_avg:   
             TRADE_ACTION="波段/偏离/回归/中继突破"
-            TRADE_ACTION=Utils.color_text(TRADE_ACTION,"yellow")
+            TRADE_ACTION=Utils.color_text(TRADE_ACTION,"red")
             
         self.display_line("",f"模式:{TRADE_ACTION},{pressure_time_alart}")
 
         print("\n")
+        self.info_lines.append("\n")
 
 
         p1=price_avg_d1-MAX_DAILY_OFFSET_LIMIT
@@ -252,10 +315,13 @@ class SessionStrategy:
         session_point_high=Utils.fmt_num(session_point_high)
 
 
+        self.ladder = RiskLadder(lower_price=session_est_low,upper_price=session_est_high,step=5.0, width=20)
+     
+
         daily_offset=abs(last_close-price_avg_d1)
         daily_offset=Utils.fmt_num(daily_offset)
 
-        alert_session=f"{session_est_low},{session_est_high} - {session_point_low},{session_point_high},预期波幅:{session_range_ref_p80},剩余:{max(0,session_range_ref_p80-session_range)}"
+        alert_session=f"{session_est_low},{session_est_high} - {max(0, session_point_low)},{max(0, session_point_high)},预期波幅:{session_range_ref_p80},剩余:{max(0,session_range_ref_p80-session_range)}"
 
         self.display_line("目标价位",f"时区:{alert_session}")
         self.display_line("",f"日线:{target_price},预期偏离:{MAX_DAILY_OFFSET_LIMIT},剩余:{max(0,MAX_DAILY_OFFSET_LIMIT-daily_offset)}")
@@ -273,18 +339,34 @@ class SessionStrategy:
 
         est_w1_remaining_point=Utils.fmt_num(est_w1_remaining_point)
 
+
+        w1_r=self.df_w1['range'].iloc[-1]
+        w1_r=Utils.fmt_num(w1_r)
         w1_target_price=f"{w1_exp_low},{w1_exp_high} - {w1_point_low},{w1_point_high}"
-        self.display_line("",f"周线:{w1_target_price},预期波幅:{est_w1_remaining_q_val},剩余:{est_w1_remaining_point}")
+        WVCR=w1_r/est_w1_remaining_q_val
+        WVCR=Utils.fmt_num(WVCR, 2)
+        self.display_line("",f"周线:{w1_target_price},预期波幅:{est_w1_remaining_q_val},剩余:{est_w1_remaining_point},比率:{WVCR},分类:{Utils.get_wvcr_info(WVCR)['desc']}")
         
         print("\n")
+        self.info_lines.append("\n")
 
         daily_offset=abs(last_close-price_avg_d1)
         daily_offset=Utils.fmt_num(daily_offset)
 
 
         daily_offset_text=f"日线偏离:{daily_offset}"
+
+   
         if daily_offset>=MAX_DAILY_OFFSET_LIMIT/2:
             daily_offset_text=Utils.color_text(daily_offset_text,"red")
+            
+            if self.last_mail_time is None or (datetime.now()-self.last_mail_time).total_seconds()>=300:
+                self.need_mail=True
+                self.need_mail_tag="日线均值偏离"
+                self.last_mail_time=datetime.now()
+
+
+
 
 
         price_avg_w1 = self.df_w1['avg'].iloc[-1]
@@ -298,15 +380,20 @@ class SessionStrategy:
         weekly_offset=abs(last_close-price_avg_w1)
         weekly_offset=Utils.fmt_num(weekly_offset)
         
-        mid_p50_w1=self.df_w1["mid"].quantile(0.5)
-        MAX_WEEKLY_OFFSET_LIMIT=Utils.fmt_num(mid_p50_w1)
+        w1_mid_p50=self.df_w1["mid"].quantile(0.5)
+        MAX_WEEKLY_OFFSET_LIMIT=Utils.fmt_num(w1_mid_p50)
 
+        #print(MAX_WEEKLY_OFFSET_LIMIT)
 
-        
         weekly_offset_text=f"周线偏离:{weekly_offset}"
 
         if weekly_offset>=MAX_WEEKLY_OFFSET_LIMIT:
             weekly_offset_text=Utils.color_text(weekly_offset_text,"yellow")
+
+            if self.last_mail_time is None or (datetime.now()-self.last_mail_time).total_seconds()>=300:
+                self.need_mail=True
+                self.need_mail_tag="周线均值偏离"
+                self.last_mail_time=datetime.now()
   
 
         d1_h=self.df_d1['high'].iloc[-1]
@@ -372,6 +459,7 @@ class SessionStrategy:
         self.display_line("历史波动", f"{hv_d1},{hv_d2},{hv_d3},{hv_d4},{hv_d5} - {hv_w1},{hv_w2},{hv_w3},{hv_w4},{hv_w5}",note=f"{dv} - {wv}")
        
         print("\n")
+        self.info_lines.append("\n")
 
         
         for item in estimate_d1["price_ranges"]:
@@ -394,13 +482,14 @@ class SessionStrategy:
 
             desc=f"低位:{fixed_low},高位:{fixed_high},分位点:{level},极值:{q_val},剩余:{remaining_points}"
             if remaining_points<=0:
-                desc=self.color_text(desc,"red")
+                desc=Utils.color_text(desc,"red")
 
                 
 
             self.display_line("日线置信" if item["level"] == "P50" else "", f'{profit_short},{profit_long}',note=desc)
 
         print("\n")
+        self.info_lines.append("\n")
         
         for item in estimate_w1["price_ranges"]:
 
@@ -422,12 +511,13 @@ class SessionStrategy:
 
             desc=f"低位:{fixed_low},高位:{fixed_high},分位点:{level},极值:{q_val},剩余:{remaining_points}"
             if remaining_points<=0:
-                desc=self.color_text(desc,"red")
+                desc=Utils.color_text(desc,"red")
 
             self.display_line("周线置信" if item["level"] == "P50" else "", f'{profit_short},{profit_long}',note=desc)
         
         #当前持仓
-        print("\n")
+        # print("\n")
+        # self.info_lines.append("\n")
         position=self.positions
         buy_volume=position["buy_volume"]
         sell_volume=position["sell_volume"]
@@ -435,18 +525,85 @@ class SessionStrategy:
         # profit_rate=position["profit_rate"]
         # lost_price=position["lost_price"]
         pos_text=f"多单:{Utils.fmt_num(buy_volume,2)},空单:{Utils.fmt_num(sell_volume,2)},净手数:{Utils.fmt_num(net_volume,2)}"#,浮盈比例:{profit_rate}%,止损价格:{lost_price}
-        self.display_line("当前持仓",pos_text)
+        #self.display_line("当前持仓",pos_text)
 
         print("\n")
-        core_pos_alert=Utils.color_text("可配合锁仓保护核心仓位,宏观数据发布及节假日需预先规划空间波动,参考日线二档价位","green")
-        time_desc=Utils.color_text(f'周线首次突破:{MAX_HV_LIMIT},周线收盘小于:{MAX_HV_W}(波动率挤压),警惕下周波动率X2',"yellow")
-        self.display_line("入场提示", f"{time_desc},{core_pos_alert}")
+        self.info_lines.append("\n")
+
 
         
+        
+        tips=Utils.color_text(f"宏观数据及节假日空间波动参考日线二档价位:{NEWS_TYPES[NEWS_TYPE]}", "green")
+
+        if NEWS_TYPE=="N2":
+            tips=Utils.color_text(f"宏观数据及节假日空间波动参考日线二档价位:{NEWS_TYPES[NEWS_TYPE]}", "red")
+            #tips=Utils.color_text(tips, "red")
+      
+         
+        self.display_line("入场提示", tips)
+
+        
+        
+
         self.display_line("风险日志", f"美国节假日需注意机构恶意操作,切断网络,禁止下单,记录时间:2025/11/28 下午13:20,感恩节")
+        #print(self.info_lines[-1])
+
+        self.ladder.render(Utils.fmt_num(last_close))
+
+ 
+        
+
+        if self.need_mail:
+            if ref_range_session_completion<=30:
+                self.need_mail=False  
 
 
 
+        now=datetime.now()
+        if now.minute %15==0:
+            self.need_mail=True
+            self.need_mail_tag="行情预览"
+
+        if self.need_mail:
+            self.send_info_mail()
+
+
+
+
+        
+
+
+    def send_info_mail(self):
+
+
+        #print(self.info_lines)
+
+        conv = Ansi2HTMLConverter(inline=True,dark_bg=True)
+        ansi_text=""
+        for line in self.info_lines:
+            ansi_text+=line+"\n"
+
+        html = conv.convert(ansi_text, full=False)
+
+        html = f"""
+            <pre style="font-family: Consolas, monospace; line-height: 1.4;  padding: 10px; border-radius: 5px;">
+            {html}
+            </pre>
+            """
+
+  
+
+        # with open("test.html", "w", encoding="utf-8") as f:
+        #     f.write(html)
+
+
+
+        local_time=Utils.get_market_times()
+
+        bj=local_time.get("bj")    
+
+        TencentMail.send(self,f"XAU/USD-{self.need_mail_tag}-{bj}",html)
+   
     def display_line(self, label, value, width=25, note=None):
         """
         显示一行数据（CJK 安全，对齐稳定）
@@ -472,6 +629,7 @@ class SessionStrategy:
             line += f" ({note})"
             
         print(line)
+        self.info_lines.append(line)
 
     def safe_truncate(self,text: str, max_width: int) -> str:
         """
@@ -496,6 +654,122 @@ class SessionStrategy:
         padding = max(width - text_width, 0)
         return text + " " * padding
 
+
+    def force_close_all(self):
+        positions=mt5.positions_get(symbol=self.symbol)
+             
+        if len(positions)>0:
+            for position in positions:
+
+                req = dict(
+                action=mt5.TRADE_ACTION_DEAL,
+                symbol=position.symbol,
+                volume=position.volume,
+                position=position.ticket
+                )
+                
+                spread=mt5.symbol_info_tick(self.symbol)
+
+                            
+                if position.type==0:
+                    req["type"]=mt5.ORDER_TYPE_SELL
+                    req["price"]=spread.bid
+                else:
+                    req["type"]=mt5.ORDER_TYPE_BUY
+                    req["price"]=spread.ask
+
+                req["type_filling"]=mt5.ORDER_FILLING_IOC
+              
+                result =mt5.order_send(req)
+        
+
+                if result is not None and result.retcode != mt5.TRADE_RETCODE_DONE:
+                    print("平仓失败，错误提示：{}=>{}".format(result.retcode,result.comment))
+                else:
+                    print("平仓单号：{}，持仓：{}".format(position.ticket,position.volume))
+    
+    def limit_send(self,signal_type, open_price):
+        self.limit_remove()
+        price=self.num_format(open_price,2)
+        request = {
+        "action": mt5.TRADE_ACTION_PENDING,
+        "symbol": self.symbol,
+        "volume": self.volume,
+        "type": mt5.ORDER_TYPE_BUY_LIMIT,
+        "price": price,
+       # "type_time": mt5.ORDER_TIME_GTC, # Good till cancelled
+        "type_filling": mt5.ORDER_FILLING_IOC, #市场流动性 ORDER_FILLING_IOC= 按指定价尽可能多的执行
+        "comment": "Api Limit Order",
+        }
+
+        if signal_type=="short":
+            request["type"]=mt5.ORDER_TYPE_SELL_LIMIT
+            # request["tp"]=price-self.tp
+            # request["sl"]=price+self.sl,
+        
+        
+        result = mt5.order_send(request)
+        
+
+        if result.retcode != mt5.TRADE_RETCODE_DONE:
+            print(f"挂单失败，错误代码: {result.retcode}=>{result.comment}")
+        else:
+            print(f"挂单成功! 订单编号: {result.order}")
+
+    
+    def limit_remove(self):
+        orders = mt5.orders_get()  
+        if orders is None:
+            print(f"无法获取挂单，错误代码: {mt5.last_error()}")
+        else:
+            if len(orders)<=0:
+                return
+
+            print(f"当前有 {len(orders)} 个挂单")
+
+            # 遍历所有挂单并删除
+            for order in orders:
+                # 构建删除订单请求
+                delete_request = {
+                "action": mt5.TRADE_ACTION_REMOVE, # 删除订单操作
+                "order": order.ticket, # 挂单的订单编号
+                }
+
+                # 发送删除订单请求
+                result = mt5.order_send(delete_request)
+
+                # 检查删除结果
+                if result.retcode != mt5.TRADE_RETCODE_DONE:
+                    print(f"删除挂单 {order.ticket} 失败，错误代码: {result.retcode}=>{result.comment}")
+                else:
+                    print(f"挂单 {order.ticket} 删除成功")
+
+            return config
+
+    def compute_profit_risk(self):
+        account=mt5.account_info()
+  
+        self.profit_rate=0
+        self.lost_price=0
+
+        if account.balance==0:
+            return
+
+        self.profit_rate=(account.profit/account.balance)*100
+        self.profit_rate=Utils.fmt_num(self.profit_rate,2)
+
+        lost_price=account.balance*self.lost
+        self.lost_price=Utils.fmt_num(lost_price,2)
+            
+        
+        #强制平仓
+        if account.profit<0 and abs(account.profit)>=lost_price:
+            #print()
+            print(f"\n触发强平")
+            # rt=self.color_value("触发强平","red")
+            # rd=self.color_value("保护本金为第一原则，请谨慎操作！！！","red")
+            # self.display_line("触发强平",rd)
+            # #self.force_close_all()
 
 
 

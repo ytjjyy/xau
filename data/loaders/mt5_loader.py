@@ -123,3 +123,4 @@ class MT5Loader:
             # "lost_price":self.lost_price,
             # "profit_rate":self.profit_rate
         }
+

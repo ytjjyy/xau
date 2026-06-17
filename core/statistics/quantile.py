@@ -3,7 +3,7 @@ from core.utils.comm import Utils
 class Quantile:
     @staticmethod
     def compute_quantiles(series, quantiles=[0.25,0.5,0.75,0.95]):
-        return {f"p{int(q*100)}": series.quantile(q) for q in quantiles}
+        return {f"P{int(q*100)}": series.quantile(q) for q in quantiles}
 
     @staticmethod
     def compute_summary(df):

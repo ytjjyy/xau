@@ -1,6 +1,10 @@
 from core.utils.comm import Utils
+import numpy as np
+import pandas as pd
+from core.statistics.quantile import Quantile
 class SessionBuilder:
     def __init__(self):
+        
         pass
 
     def build_session(self, session,session_frame):
@@ -9,6 +13,7 @@ class SessionBuilder:
         session_prev=session_frame.iloc[-2]
 
         s_open=f"{session}_open"
+        
         s_close=f"{session}_close"
         s_high=f"{session}_high"
         s_low=f"{session}_low"
@@ -16,6 +21,11 @@ class SessionBuilder:
         s_direction_label=f"{session}_direction_label"
         s_direction=f"{session}_direction"
         s_efficiency=f"{session}_efficiency"
+        s_vol_code=f"{session}_vol_code"
+        s_consumption=f"consumption"
+
+        
+
 
         session_range_ref_prev=session_prev[s_range]
 
@@ -32,17 +42,33 @@ class SessionBuilder:
         s_direction=session_node[s_direction]  
         s_efficiency=session_node[s_efficiency] 
 
+        s_vol_code=session_node[s_vol_code]
+
+        s_consumption=session_node[s_consumption]
+
+        s_vol_code=self.get_volatility_info(s_vol_code).get("desc","未知")
+        consumption_desc=Utils.get_consumption_info(s_consumption).get("desc")
+
+       
+
         s_session_cn = "亚洲" if session == "Asia" else "欧洲" if session == "Europe" else "美洲"
 
        
 
         s_ref_range=f"{session}_range"
         session_frame=session_frame.iloc[:-1]
+
+        
+   
+        session_range_ref=0
+       
+
+
         s_ref_range_p80=session_frame[s_ref_range].quantile(0.8)
         s_ref_range_p60=session_frame[s_ref_range].quantile(0.6)
-
         session_range_ref_avg=session_frame[s_ref_range].mean()
 
+        session_range_ref=s_ref_range_p80
 
 
         s_efficiency=Utils.fmt_num(s_efficiency,1)
@@ -57,6 +83,7 @@ class SessionBuilder:
         s_ref_range_p80=Utils.fmt_num(s_ref_range_p80)
         session_range_ref_avg=Utils.fmt_num(session_range_ref_avg)
 
+
         s_direction_label=Utils.color_text("涨","green") if s_direction_label.upper()=="UP" else Utils.color_text("跌","red")
 
         session_avg=s_high+s_low
@@ -66,15 +93,105 @@ class SessionBuilder:
 
         session_range_ref_p60=s_ref_range_p60
         session_range_ref_p80=s_ref_range_p80
+
         #,F:{s_efficiency}
-        s_session=f"{s_session_cn},H:{s_high},L:{s_low},O:{s_open},C:{s_close},均价:{session_avg},波幅:{s_range},昨日:{session_range_ref_prev},均值:{session_range_ref_avg},参考:{s_ref_range_p80},状态:{s_direction_label},D:{s_direction},剩余:{max(0,s_ref_range_p80-s_range)}"
+        s_session=f"{s_session_cn},H:{s_high},L:{s_low},O:{s_open},C:{s_close},均价:{session_avg},波幅:{s_range},昨日:{session_range_ref_prev},均值:{session_range_ref_avg},参考:{s_ref_range_p80},状态:{s_direction_label},V:{s_vol_code},D:{s_direction},剩余:{max(0,s_ref_range_p80-s_range)}"
 
 
-        return {'session_avg':session_avg,'session_high':s_high,'session_low':s_low,'session_range':s_range,'session_range_ref_prev':session_range_ref_prev,'session_range_ref_avg':session_range_ref_avg,'session_range_ref_p60':session_range_ref_p60,'session_range_ref_p80':session_range_ref_p80},s_session
+        return {"session_range_ref":session_range_ref,"session_open":s_open,'session_avg':session_avg,'session_high':s_high,'session_low':s_low,'session_range':s_range,'session_range_ref_prev':session_range_ref_prev,'session_range_ref_avg':session_range_ref_avg,'session_range_ref_p60':session_range_ref_p60,'session_range_ref_p80':session_range_ref_p80},s_session
+
+
+    def classify_volatility(self,value, q):
+
+        if value <= q["P25"]:
+            return "V1"  # 波动压缩（Compression）
+
+        elif value <= q["P50"]:
+            return "V2"  # 低波动（Quiet）
+
+        elif value <= q["P75"]:
+            return "V3"  # 正常波动（Normal）
+
+        elif value <= q["P95"]:
+            return "V4"  # 波动扩张（Expansion）
+
+        return "V5"      # 波动耗尽（Exhaustion）
 
 
 
-    def calc_current_session_state(self,df):
+    def analyze(self,
+        df: pd.DataFrame,
+        col: str,
+        short_window: int = 5,
+        long_window: int = 60,
+    ) -> dict:
+
+        data = df[col].dropna().astype(float)
+
+        if len(data) < long_window:
+            raise ValueError(
+                f"{col} 至少需要 {long_window} 条历史数据"
+            )
+
+        # -------------------------
+        # 仅使用历史数据
+        # 预测下一交易日
+        # -------------------------
+
+        history = data.iloc[-long_window:]
+
+        recent = history.iloc[-short_window:]
+
+        # -------------------------
+        # 使用中位数
+        # 更抗异常值
+        # -------------------------
+
+        recent_median = float(np.median(recent))
+        long_median = float(np.median(history))
+
+        volatility_factor = recent_median / long_median
+
+        # -------------------------
+        # Regime Mapping
+        # -------------------------
+
+        if volatility_factor < 0.80:
+
+            regime = "LOW_VOL"
+            quantile = 0.50
+            quantile_label = "P50"
+
+        elif volatility_factor < 1.10:
+
+            regime = "NORMAL_VOL"
+            quantile = 0.65
+            quantile_label = "P65"
+
+        elif volatility_factor < 1.40:
+
+            regime = "HIGH_VOL"
+            quantile = 0.80
+            quantile_label = "P80"
+
+        else:
+
+            regime = "EXTREME_VOL"
+            quantile = 0.90
+            quantile_label = "P90"
+
+        return {
+            "regime": regime,
+            "quantile": quantile,
+            "quantile_label": quantile_label,
+            "volatility_factor": round(volatility_factor, 3),
+            "recent_median": round(recent_median, 2),
+            "long_median": round(long_median, 2),
+            "short_window": short_window,
+            "long_window": long_window,
+        }
+
+    def calc_session_state(self,df):
         
         session_name= df['session'].iloc[-1]
         date= df['date'].iloc[-1]
@@ -105,20 +222,121 @@ class SessionBuilder:
         df_pivot_frame['total_range'] = df_pivot_frame[['Asia_range','Europe_range','US_range']].sum(axis=1, skipna=True)
 
 
+        temp_pivot_frame=pd.DataFrame()
+        temp_pivot_frame["close"]=df_pivot_frame["Asia_range"]
+        temp_quantiles=Quantile.compute_summary(temp_pivot_frame)
+        df_pivot_frame["Asia_vol_code"] = df_pivot_frame["Asia_range"].apply(lambda x: self.classify_volatility(x,temp_quantiles))
+
+        temp_pivot_frame=pd.DataFrame()
+        temp_pivot_frame["close"]=df_pivot_frame["Europe_range"]
+        temp_quantiles=Quantile.compute_summary(temp_pivot_frame)
+        df_pivot_frame["Europe_vol_code"] = df_pivot_frame["Europe_range"].apply(lambda x: self.classify_volatility(x,temp_quantiles))
+
+
+        temp_pivot_frame=pd.DataFrame()
+        temp_pivot_frame["close"]=df_pivot_frame["US_range"]
+        temp_quantiles=Quantile.compute_summary(temp_pivot_frame)
+        df_pivot_frame["US_vol_code"] = df_pivot_frame["US_range"].apply(lambda x: self.classify_volatility(x,temp_quantiles))
+
+        consumption=df_pivot_frame[['Asia_range','Europe_range']].sum(axis=1, skipna=True)
+        df_pivot_frame["consumption"] =consumption/df_pivot_frame["total_range"].mean()
+
+
+
+        df_pivot_frame["consumption_label"] =df_pivot_frame["consumption"].apply(lambda x: Utils.get_consumption_info(x)['code'])
+
+
+        
+        # df_pivot_frame["SWEEP_TYPE"] = df_pivot_frame.apply(self.calc_sweep_type,axis=1)
+
+        # state_cols = [
+        #         "Asia_direction_label",
+        #         "Europe_direction_label",
+        #         "Asia_vol_code",
+        #         "Europe_vol_code",
+        #         "consumption_label"
+        #     ]
+
+        # #print(df_pivot_frame.columns.tolist())
+
+        # df_pivot_frame["State"] = (
+        #     df_pivot_frame[state_cols]
+        #     .astype(str)
+        #     .agg("_".join, axis=1)
+        #     )
+
+        # matrix=pd.crosstab(
+        #     df_pivot_frame["State"],
+        #     df_pivot_frame["SWEEP_TYPE"],
+        #     normalize="index"
+        # )
+
+        # print(matrix)
+    
+
+
 
         filtered_session = df[(df["session"] == session_name)]
-
         session_h1_range=filtered_session["range"].quantile(0.9)
-        session_h1_range_max=filtered_session["range"].quantile(0.98)
+
+
+
+
 
         return {
            
             "session_frame":df_pivot_frame,
             "session_h1_range":session_h1_range,
-            "session_h1_range_max":session_h1_range,
             "session":session_name,
         }
 
+    def calc_sweep_type(self,row):
+
+        high_break = row["US_high"] > row["Asia_high"]
+        low_break = row["US_low"] < row["Asia_low"]
+
+        if high_break and low_break:
+            return "BOTH"
+
+        if high_break:
+            return "HIGH"
+
+        if low_break:
+            return "LOW"
+
+        return "NONE"
+
+    def get_volatility_info(self,code: str) -> dict:
+
+        mapping = {
+            "V1": {
+                "name": "Compression",
+                "desc": Utils.color_text("波动压缩","yellow"),
+                "percentile": "<=P25"
+            },
+            "V2": {
+                "name": "Quiet",
+                "desc": Utils.color_text("低波动","green"),
+                "percentile": "P25~P50"
+            },
+            "V3": {
+                "name": "Normal",
+                "desc": Utils.color_text("正常波动","cyan"),
+                "percentile": "P50~P75"
+            },
+            "V4": {
+                "name": "Expansion",
+                "desc": Utils.color_text("波动扩张","red"),
+                "percentile": "P75~P95"
+            },
+            "V5": {
+                "name": "Exhaustion",
+                "desc": Utils.color_text("波动耗尽","magenta"),
+                "percentile": ">P95"
+            }
+        }
+
+        return mapping.get(code, {})
 
     def build_blocks(self, df,min_hours=1, max_hours=3):
 
