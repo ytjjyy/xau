@@ -50,6 +50,10 @@ class RiskLadder:
                 upper_price - lower_price
         )
 
+        if self.range_size>=100:
+            self.step = 6
+
+
         self.ladder = self._generate_ladder()
 
     # -----------------------------
@@ -96,6 +100,7 @@ class RiskLadder:
 
             price += self.step
 
+  
         return ladder
 
     # -----------------------------
@@ -128,7 +133,7 @@ class RiskLadder:
     # -----------------------------
     # 构建显示内容
     # -----------------------------
-    def _build_rows(self, current_price):
+    def _build_rows(self, current_price,avg):
         rows = []
 
         closest_price = min(
@@ -142,12 +147,17 @@ class RiskLadder:
 
             price = item["price"]
             score = item["score"]
+            offset=abs(avg-price)
+
+            #print(avg,price)
+
 
             zone = self.ZONE_MAP[item["zone"]]
 
             # 先拼整行（不加颜色）
             line = (
                 f"{price:>8.2f} "
+                f"F{int(offset):02d} "
                 f"P{int(score):03d} "
                 f"{zone:<2}"
             )
@@ -156,7 +166,7 @@ class RiskLadder:
             if price == closest_price:
                 line = Utils.color_text(
                     line,
-                    "green"
+                    "white"
                 )
             
             line = Utils.color_text(line, color[item["zone"]])
@@ -165,18 +175,22 @@ class RiskLadder:
 
         return rows
 
+
     # -----------------------------
     # 渲染
     # -----------------------------
-    def render(self, current_price):
+    def render(self, current_price,avg):
 
         term_width, term_height = (
             self._term_size()
         )
 
         rows = self._build_rows(
-            current_price
+            current_price,avg
         )
+
+        
+
 
         ladder_height = len(rows)
 
@@ -207,3 +221,5 @@ class RiskLadder:
             )
 
         sys.stdout.flush()
+
+        return rows

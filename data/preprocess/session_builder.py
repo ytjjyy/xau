@@ -60,15 +60,15 @@ class SessionBuilder:
 
         
    
-        session_range_ref=0
-       
+
+        session_range_ref=session_frame[s_ref_range].quantile(0.8)
+
+        session_range_ref_max=session_frame[s_ref_range].quantile(0.98)
 
 
-        s_ref_range_p80=session_frame[s_ref_range].quantile(0.8)
-        s_ref_range_p60=session_frame[s_ref_range].quantile(0.6)
+
         session_range_ref_avg=session_frame[s_ref_range].mean()
-
-        session_range_ref=s_ref_range_p80
+        session_range_ref=Utils.fmt_num(session_range_ref)
 
 
         s_efficiency=Utils.fmt_num(s_efficiency,1)
@@ -79,8 +79,7 @@ class SessionBuilder:
         s_range=Utils.fmt_num(s_range)
         s_direction=Utils.fmt_num(s_direction)
 
-        s_ref_range_p60=Utils.fmt_num(s_ref_range_p60)
-        s_ref_range_p80=Utils.fmt_num(s_ref_range_p80)
+       
         session_range_ref_avg=Utils.fmt_num(session_range_ref_avg)
 
 
@@ -90,15 +89,32 @@ class SessionBuilder:
         session_avg=session_avg/2
 
         session_avg=Utils.fmt_num(session_avg)
+        session_range_ref_max=Utils.fmt_num(session_range_ref_max)
 
-        session_range_ref_p60=s_ref_range_p60
-        session_range_ref_p80=s_ref_range_p80
+        #print(session_range_ref_max)
 
-        #,F:{s_efficiency}
-        s_session=f"{s_session_cn},H:{s_high},L:{s_low},O:{s_open},C:{s_close},均价:{session_avg},波幅:{s_range},昨日:{session_range_ref_prev},均值:{session_range_ref_avg},参考:{s_ref_range_p80},状态:{s_direction_label},V:{s_vol_code},D:{s_direction},剩余:{max(0,s_ref_range_p80-s_range)}"
+        session_range_ref_last=session_range_ref-s_range
+
+        # if session_range_ref_last<=0:
+        #     session_range_ref=session_range_ref_max
+        #     session_range_ref_last=session_range_ref-s_range
 
 
-        return {"session_range_ref":session_range_ref,"session_open":s_open,'session_avg':session_avg,'session_high':s_high,'session_low':s_low,'session_range':s_range,'session_range_ref_prev':session_range_ref_prev,'session_range_ref_avg':session_range_ref_avg,'session_range_ref_p60':session_range_ref_p60,'session_range_ref_p80':session_range_ref_p80},s_session
+
+        
+
+
+
+        #,F:{s_efficiency},均价:{session_avg}
+        session_range_last=max(0,session_range_ref_last)
+
+        s_session=f"{s_session_cn},H:{s_high},L:{s_low},O:{s_open},C:{s_close},波幅:{s_range},均值:{session_range_ref_avg},参考:{session_range_ref},昨日:{session_range_ref_prev},状态:{s_direction_label},V:{s_vol_code},D:{s_direction},剩余:{session_range_last}"
+
+        if session_range_last<=0:
+            s_session=Utils.color_text(s_session,"red")
+
+
+        return {"session_range_ref_max":session_range_ref_max,"session_range_ref":session_range_ref,"session_open":s_open,'session_avg':session_avg,'session_high':s_high,'session_low':s_low,'session_range':s_range,'session_range_ref_prev':session_range_ref_prev,'session_range_ref_avg':session_range_ref_avg},s_session
 
 
     def classify_volatility(self,value, q):
@@ -277,14 +293,17 @@ class SessionBuilder:
 
 
         filtered_session = df[(df["session"] == session_name)]
-        session_h1_range=filtered_session["range"].quantile(0.9)
+        session_h1_range=filtered_session["range"].quantile(0.95)
+        session_h1_range_max=filtered_session["range"].quantile(1)
 
+        #print(session_h1_range_max)
+        session_h1_range_max=Utils.fmt_num(session_h1_range_max)
 
 
 
 
         return {
-           
+           "session_h1_range_max":session_h1_range_max,
             "session_frame":df_pivot_frame,
             "session_h1_range":session_h1_range,
             "session":session_name,

@@ -1,8 +1,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import os
-
-
+import re
+ANSI_ESCAPE = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 class Utils:
     @staticmethod    
     def fmt_num(num,digits=0):
@@ -28,6 +28,16 @@ class Utils:
         else:
             return "US"
 
+    @staticmethod   
+    def get_weekday_cn(date):
+        """
+        输入格式：'YYYY-MM-DD'
+        返回：星期几（中文）
+        """
+        weekdays = ["一", "二", "三", "四", "五", "六", "周日"]
+        
+      
+        return weekdays[date.weekday()]
     @staticmethod   
     def get_market_times():
     
@@ -55,6 +65,7 @@ class Utils:
             "white": "\033[97m",
             "reset": "\033[0m"
         }
+        text = ANSI_ESCAPE.sub("", str(text))
         return f"{colors.get(color, '')}{text}{colors['reset']}"
     
 

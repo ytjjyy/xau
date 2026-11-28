@@ -222,3 +222,5 @@ Build a professional-grade quantitative trading framework capable of understandi
 ## Screenshots
 ###    XAU/USD Real-Time Monitoring Dashboard
 ![输入图片说明](show.png)
+![输入图片说明](Figure_1.png)
+![输入图片说明](Figure_2.png)

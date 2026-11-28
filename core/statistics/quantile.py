@@ -28,9 +28,12 @@ class Quantile:
         return round(profit, 0)
 
     @staticmethod    
-    def estimate_range(df,current_price,confidence_levels=[0.5, 0.75, 0.85, 0.95, 1.0]):
+    def estimate_range(df,current_price,confidence_levels=[0.5, 0.75, 0.85, 0.95, 0.99]):
         df = df.copy()
+        
         today_range = df.iloc[-1]["range"]
+
+        #df=df.iloc[:-1]
 
         last_low = df['low'].iloc[-1]
         last_high = df['high'].iloc[-1]

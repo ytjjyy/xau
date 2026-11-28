@@ -103,7 +103,7 @@ class MT5Loader:
                     sell_weighted_price += pos.price_open * pos.volume
 
         total_volume = buy_volume + sell_volume
-        net_volume = Utils.fmt_num(buy_volume) - Utils.fmt_num(sell_volume)  # 正数=多头占优，负数=空头占优
+        net_volume = Utils.fmt_num(buy_volume,2) - Utils.fmt_num(sell_volume,2)  # 正数=多头占优，负数=空头占优
 
         # 计算均价（避免除零错误）
         buy_avg_price = buy_weighted_price / buy_volume if buy_volume > 0 else 0.0
